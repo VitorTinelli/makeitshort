@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+venv_gpu_312/
+ENV/
+env/
+
+# Whisper models cache
+*.pt
+models/
+
+# Test files
+test_videos/
+*.mp4
+*.avi
+*.mkv
+*.mov
+
+# Output files
+*.txt
+*.srt
+*.vtt
+*.json
+output/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
