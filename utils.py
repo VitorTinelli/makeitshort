@@ -58,6 +58,30 @@ def get_output_path(video_path, output_format, custom_output=None):
     return str(video_path.with_suffix(f".{output_format}"))
 
 
+
 def estimate_file_size(video_path):
     size_bytes = Path(video_path).stat().st_size
     return size_bytes / (1024 * 1024)
+
+
+def get_video_duration(video_path):
+    """Get video duration in seconds using ffprobe"""
+    try:
+        cmd = [
+            "ffprobe",
+            "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            str(video_path)
+        ]
+        result = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=True,
+            creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+        )
+        return float(result.stdout)
+    except Exception as e:
+        print(f"Error getting video duration: {e}")
+        return 0.0

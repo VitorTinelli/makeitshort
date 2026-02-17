@@ -298,6 +298,7 @@ class TranscriptionGUI:
 
 
 if __name__ == "__main__":
-    root = tk.Tk()
-    app = TranscriptionGUI(root)
-    root.mainloop()
+    # Launch mode selector to choose between features
+    from mode_selector import main as mode_selector_main
+    mode_selector_main()
+

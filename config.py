@@ -34,3 +34,24 @@ SUPPORTED_VIDEO_FORMATS = [
 ]
 
 AUDIO_SAMPLE_RATE = 16000
+
+# Live to Video Feature Settings
+OLLAMA_MODEL = "llama3.2"  # Default Ollama model for AI analysis
+OLLAMA_BASE_URL = "http://localhost:11434"  # Ollama server URL
+
+# Timeline Editor Settings
+TIMELINE_PREVIEW_WIDTH = 800
+TIMELINE_PREVIEW_HEIGHT = 450
+TIMELINE_SCRUBBER_HEIGHT = 100
+TRANSCRIPT_PANEL_WIDTH = 400
+
+# Video Export Settings
+VIDEO_EXPORT_SUFFIX = "_edited"
+VIDEO_CODEC = "copy"  # Use 'copy' for fast no-reencoding, or 'libx264' for reencoding
+AUDIO_CODEC = "copy"  # Use 'copy' for fast no-reencoding, or 'aac' for reencoding
+
+# Color Scheme for Timeline
+COLOR_FLAGGED_REMOVE = "#ff4444"  # Red for AI flagged to remove
+COLOR_FLAGGED_KEEP = "#44ff44"    # Green for AI flagged to keep
+COLOR_NEUTRAL = "#ffffff"          # White for neutral
+COLOR_MANUALLY_TOGGLED = "#ffaa00" # Orange for manually toggled
