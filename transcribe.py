@@ -1,4 +1,3 @@
-import os
 import json
 import whisper
 from pathlib import Path
@@ -13,13 +12,17 @@ class VideoTranscriber:
         self.model = None
         
     def load_model(self):
-        print(f"Loading Whisper model '{self.model_size}'...")
+        import torch
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        print(f"Loading Whisper model '{self.model_size}' on '{device}'...")
+        if device == "cpu":
+            print("WARNING: CUDA is not available. PyTorch is using CPU. Ensure you have installed PyTorch with CUDA support to use your GPU.")
         print("(First run will download the model, this may take a few minutes)")
         
         if MODEL_CACHE_DIR:
-            self.model = whisper.load_model(self.model_size, download_root=MODEL_CACHE_DIR)
+            self.model = whisper.load_model(self.model_size, download_root=MODEL_CACHE_DIR, device=device)
         else:
-            self.model = whisper.load_model(self.model_size)
+            self.model = whisper.load_model(self.model_size, device=device)
         
         print("✓ Model loaded successfully!")
         

@@ -160,28 +160,24 @@ class AIAnalyzer:
     
     def _get_system_prompt(self) -> str:
         return """You are an expert video editor specialized in analyzing gaming livestream transcripts.
-Your task is to identify segments that should be REMOVED from the final video to make it more engaging.
+        Your task is to identify segments that should be REMOVED from the final video to make it more engaging.
 
-REMOVE segments that are:
-- Technical issues, loading screens, or dead air
-- Repetitive gameplay with no progression
-- Off-topic conversations that are NOT funny or engaging
-- Menu navigation without commentary
-- Long pauses or silence
+        REMOVE segments that are:
+        - Off-topic conversations that are NOT funny or engaging
 
-KEEP segments that are:
-- Interesting gameplay moments
-- Funny or entertaining commentary (even if off-topic)
-- Story progression or achievements
-- Viewer interaction and engagement
-- Educational or tutorial-like content
+        KEEP segments that are:
+        - Interesting gameplay moments
+        - Funny or entertaining commentary (even if off-topic)
+        - Story progression or achievements
+        - Educational or tutorial-like content
+        - Commenting about the gameplay
 
-Respond in JSON format with an array of segments. For each segment, specify:
-- start_time: timestamp in seconds
-- end_time: timestamp in seconds
-- should_remove: true/false
-- reason: brief explanation (max 50 chars)
-- confidence: 0-1 (how confident you are)"""
+        Respond in JSON format with an array of segments. For each segment, specify:
+        - start_time: timestamp in seconds
+        - end_time: timestamp in seconds
+        - should_remove: true/false
+        - reason: brief explanation (max 50 chars)
+        - confidence: 0-1 (how confident you are)"""
     
     def _create_analysis_prompt(self, transcript_text: str) -> str:
         return f"""Analyze this gaming livestream transcript and identify segments to remove.

@@ -17,6 +17,7 @@ from config import (
     COLOR_FLAGGED_REMOVE, COLOR_FLAGGED_KEEP, COLOR_NEUTRAL, COLOR_MANUALLY_TOGGLED
 )
 from video_cutter import VideoCutter
+from utils import get_video_duration
 
 
 class TimelineEditorGUI:
@@ -37,12 +38,23 @@ class TimelineEditorGUI:
         # Video player
         self.vlc_instance = None
         self.vlc_player = None
-        self.video_duration = 0
         
+        self.video_duration = get_video_duration(video_path)
+        if self.video_duration <= 0 and self.analysis_result:
+            self.video_duration = self.analysis_result[-1]['end'] + 1.0
+                    
         # UI state
         self.is_playing = False
         self.current_time = 0
         self.update_timer_active = False
+        
+        # Tail adjustments
+        self.pre_tail = tk.DoubleVar(value=0.0)
+        self.post_tail = tk.DoubleVar(value=0.0)
+        
+        # Add trace to update timeline when values change
+        self.pre_tail.trace_add("write", lambda *args: self.draw_timeline())
+        self.post_tail.trace_add("write", lambda *args: self.draw_timeline())
         
         # Segment states (index -> current state)
         # States: 'remove' (red), 'keep' (neutral), 'manually_toggled' (orange)
@@ -177,6 +189,16 @@ class TimelineEditorGUI:
         
         self._create_legend(legend_frame)
         
+        # Tail controls
+        tail_frame = ttk.LabelFrame(action_frame, text="Ajuste Fino (Cortes)", padding="5")
+        tail_frame.pack(side=tk.RIGHT, padx=10)
+        
+        ttk.Label(tail_frame, text="Pré (s):").pack(side=tk.LEFT, padx=2)
+        ttk.Entry(tail_frame, textvariable=self.pre_tail, width=5).pack(side=tk.LEFT, padx=2)
+        
+        ttk.Label(tail_frame, text="Pós (s):").pack(side=tk.LEFT, padx=(10, 2))
+        ttk.Entry(tail_frame, textvariable=self.post_tail, width=5).pack(side=tk.LEFT, padx=2)
+        
         # Draw initial timeline
         self.root.after(100, self.draw_timeline)
     
@@ -300,23 +322,64 @@ class TimelineEditorGUI:
         """Calculate and format statistics"""
         total_segments = len(self.analysis_result)
         remove_count = sum(1 for state in self.segment_states.values() if state == 'remove')
-        keep_count = total_segments - remove_count
         
-        total_duration = self.analysis_result[-1]['end'] if self.analysis_result else 0
-        keep_duration = sum(
-            seg['end'] - seg['start']
-            for i, seg in enumerate(self.analysis_result)
-            if self.segment_states[i] != 'remove'
-        )
+        # Calculate duration based on actual export segments (merged with tails)
+        final_segments = self._get_adjusted_segments()
+        keep_duration = sum(seg['end'] - seg['start'] for seg in final_segments)
         
         remove_percentage = (remove_count / total_segments * 100) if total_segments > 0 else 0
         
         return (
             f"📊 Total: {total_segments} segmentos | "
-            f"✅ Manter: {keep_count} ({self._format_duration(keep_duration)}) | "
+            f"✅ Final: {len(final_segments)} clips ({self._format_duration(keep_duration)}) | "
             f"❌ Remover: {remove_count} ({remove_percentage:.1f}%)"
         )
     
+    def _get_adjusted_segments(self) -> List[Dict]:
+        """Get list of segments to keep with tails applied and overlaps merged"""
+        try:
+            pre_tail = float(self.pre_tail.get())
+        except ValueError:
+            pre_tail = 0.0
+            
+        try:
+            post_tail = float(self.post_tail.get())
+        except ValueError:
+            post_tail = 0.0
+            
+        # 1. Collect all keep segments with tails applied
+        raw_segments = []
+        for i, seg in enumerate(self.analysis_result):
+            if self.segment_states[i] != 'remove':
+                start = max(0, seg['start'] - pre_tail)
+                end = min(self.video_duration, seg['end'] + post_tail)
+                if end > start:
+                    raw_segments.append({'start': start, 'end': end})
+        
+        if not raw_segments:
+            return []
+            
+        # 2. Sort by start time
+        raw_segments.sort(key=lambda x: x['start'])
+        
+        # 3. Merge overlaps
+        merged_segments = []
+        current_seg = raw_segments[0]
+        
+        for next_seg in raw_segments[1:]:
+            # If next segment starts before (or at) current segment ends (plus small epsilon for float precision)
+            if next_seg['start'] <= current_seg['end'] + 0.001:
+                # Merge them
+                current_seg['end'] = max(current_seg['end'], next_seg['end'])
+            else:
+                # No overlap
+                merged_segments.append(current_seg)
+                current_seg = next_seg
+                
+        merged_segments.append(current_seg)
+        
+        return merged_segments
+
     def _format_duration(self, seconds: float) -> str:
         """Format duration in human readable format"""
         hours = int(seconds // 3600)
@@ -436,19 +499,51 @@ class TimelineEditorGUI:
             # Color based on state
             state = self.segment_states[i]
             if state == 'remove':
-                color = COLOR_FLAGGED_REMOVE
-            elif state == 'manually_toggled':
+                # Draw remove segments first (background)
+                self.timeline_canvas.create_rectangle(
+                    start_x, timeline_y,
+                    end_x, timeline_y + timeline_height,
+                    fill=COLOR_FLAGGED_REMOVE,
+                    outline="",
+                    width=0
+                )
+            
+        # Draw Keep segments on top with tails
+        try:
+            pre_tail = float(self.pre_tail.get())
+        except ValueError:
+            pre_tail = 0.0
+            
+        try:
+            post_tail = float(self.post_tail.get())
+        except ValueError:
+            post_tail = 0.0
+            
+        for i, seg in enumerate(self.analysis_result):
+            state = self.segment_states[i]
+            if state == 'remove':
+                continue
+                
+            # It's a keep segment (manual or auto)
+            if state == 'manually_toggled':
                 color = COLOR_MANUALLY_TOGGLED
             else:
                 color = COLOR_FLAGGED_KEEP
+            
+            # Apply tails
+            seg_start = max(0, seg['start'] - pre_tail)
+            seg_end = min(self.video_duration, seg['end'] + post_tail)
+            
+            start_x = (seg_start / self.video_duration) * canvas_width
+            end_x = (seg_end / self.video_duration) * canvas_width
             
             # Draw rectangle
             self.timeline_canvas.create_rectangle(
                 start_x, timeline_y,
                 end_x, timeline_y + timeline_height,
                 fill=color,
-                outline="black",
-                width=1
+                outline="",
+                width=0
             )
         
         # Draw current position cursor
@@ -489,15 +584,8 @@ class TimelineEditorGUI:
         if self.is_playing:
             self.toggle_play()
         
-        # Get segments to keep
-        segments_to_keep = [
-            {
-                'start': seg['start'],
-                'end': seg['end']
-            }
-            for i, seg in enumerate(self.analysis_result)
-            if self.segment_states[i] != 'remove'
-        ]
+        # Get processed segments
+        segments_to_keep = self._get_adjusted_segments()
         
         if not segments_to_keep:
             messagebox.showerror("Erro", "Nenhum segmento selecionado para manter!")
