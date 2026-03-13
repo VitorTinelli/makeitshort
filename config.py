@@ -36,7 +36,7 @@ SUPPORTED_VIDEO_FORMATS = [
 AUDIO_SAMPLE_RATE = 16000
 
 # Live to Video Feature Settings
-OLLAMA_MODEL = "llama3.2"  # Default Ollama model for AI analysis
+OLLAMA_MODEL = "zai-org/glm-4.7-flash"  # Default Ollama model for AI analysis
 OLLAMA_BASE_URL = "http://localhost:11434"  # Ollama server URL
 
 # Timeline Editor Settings

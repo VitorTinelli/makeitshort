@@ -58,6 +58,7 @@ class AIAnalyzer:
                 ],
                 options={
                     'temperature': 0.3,  # Lower temperature for more consistent analysis
+                    'num_ctx': 131072,   # High context window to process more video transcript context
                 }
             )
             
@@ -82,6 +83,50 @@ class AIAnalyzer:
         
         # Fill silence gaps
         final_results = self._fill_gaps(analysis_results, video_duration)
+        
+        # --- LOGGING ---
+        try:
+            import datetime
+            import os
+            
+            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            log_dir = "logs"
+            if not os.path.exists(log_dir):
+                os.makedirs(log_dir)
+                
+            log_filename = os.path.join(log_dir, f"ai_analysis_log_{timestamp}.txt")
+            
+            with open(log_filename, 'w', encoding='utf-8') as f:
+                f.write(f"=== Log de Análise da IA ({timestamp}) ===\n")
+                f.write(f"Modelo utilizado: {self.model_name}\n\n")
+                
+                f.write("--- RESUMO ---\n")
+                removed = [r for r in final_results if r.get('should_remove')]
+                kept = [r for r in final_results if not r.get('should_remove')]
+                f.write(f"Total de segmentos mantidos: {len(kept)}\n")
+                f.write(f"Total de segmentos cortados: {len(removed)}\n\n")
+                
+                f.write("--- MOTIVOS DAS DECISÕES (CORTADOS) ---\n")
+                for r in removed:
+                    info = f"[{self._format_timestamp(r['start'])} -> {self._format_timestamp(r['end'])}] "
+                    info += f"(Confiança: {r.get('confidence', 0):.2f})\n"
+                    info += f"Texto: '{r['text']}'\n"
+                    info += f"Motivo: {r.get('reason', 'N/A')}\n\n"
+                    f.write(info)
+                    print(f"[CORTADO] {self._format_timestamp(r['start'])} -> {self._format_timestamp(r['end'])} | Motivo: {r.get('reason', '')}")
+                    
+                f.write("--- MOTIVOS DAS DECISÕES (MANTIDOS) ---\n")
+                for r in kept:
+                    info = f"[{self._format_timestamp(r['start'])} -> {self._format_timestamp(r['end'])}] "
+                    info += f"(Confiança: {r.get('confidence', 0):.2f})\n"
+                    info += f"Texto: '{r['text']}'\n"
+                    info += f"Motivo: {r.get('reason', 'N/A')}\n\n"
+                    f.write(info)
+                    
+            print(f"\n=> Log detalhado da IA salvo em: {log_filename}")
+        except Exception as e:
+            print(f"Erro ao salvar log da IA: {e}")
+        # --- FIM LOGGING ---
         
         return final_results
 
@@ -159,37 +204,45 @@ class AIAnalyzer:
         return filled
     
     def _get_system_prompt(self) -> str:
-        return """You are an expert video editor specialized in analyzing gaming livestream transcripts.
-        Your task is to identify segments that should be REMOVED from the final video to make it more engaging.
+        return """Você é um editor de vídeo especialista em gameplays e livestreams.
+Seu objetivo é analisar APENAS A TRANSCRIÇÃO e identificar QUAIS PARTES DEVEM SER CORTADAS.
+AVISO CRÍTICO: Você NÃO TEM ACESSO AO VÍDEO. Portanto, VOCÊ DEVE ASSUMIR QUE A GAMEPLAY ESTÁ ACONTECENDO EM 100% DO TEMPO no fundo.
 
-        REMOVE segments that are:
-        - Off-topic conversations that are NOT funny or engaging
+REGRA DE OURO: ASSUMA QUE TUDO É GAMEPLAY a menos que o texto comprove o contrário. Na dúvida, NÃO CORTE (should_remove: false). 
 
-        KEEP segments that are:
-        - Interesting gameplay moments
-        - Funny or entertaining commentary (even if off-topic)
-        - Story progression or achievements
-        - Educational or tutorial-like content
-        - Commenting about the gameplay
+O QUE CORTAR (should_remove: true):
+- Apenas se o jogador disser explicitamente que está ausente (ex: "vou ao banheiro", "já volto", "fui pegar água").
+- Apenas se o jogador citar com clareza problemas técnicos graves que o impedem de jogar (ex: "o jogo travou", "caiu a internet", "crashou").
+- Silêncios (marcados como [Silêncio]).
 
-        Respond in JSON format with an array of segments. For each segment, specify:
-        - start_time: timestamp in seconds
-        - end_time: timestamp in seconds
-        - should_remove: true/false
-        - reason: brief explanation (max 50 chars)
-        - confidence: 0-1 (how confident you are)"""
+O QUE MANTER (should_remove: false) - MANTENHA A QUALQUER CUSTO:
+- TUDO que houver fala, a menos que caia nas regras de corte acima.
+- Comentários sobre a situação do jogo, mesmo que não pareçam ação (ex: "nossa", "tá difícil", "perdemos", "revoltas", "reino", "paz").
+- Assuntos aleatórios ou histórias, pois o jogador muito provavelmente está jogando enquanto conversa com o chat. MANTENHA.
+- Expressões de frustração ou alegria (ex: "Ai que desgraça", "Pô, velho", "Aí!").
+
+Responda em formato JSON contendo um array de segmentos. Para cada segmento, especifique:
+- start_time: tempo inicial em segundos (float)
+- end_time: tempo final em segundos (float)
+- should_remove: true para CORTAR o segmento, false para MANTER o segmento
+- reason: explicação detalhada e clara do motivo pelo qual você decidiu cortar ou manter. Responda em Português.
+- confidence: 0 a 1 (sua confiança na decisão)"""
     
     def _create_analysis_prompt(self, transcript_text: str) -> str:
-        return f"""Analyze this gaming livestream transcript and identify segments to remove.
-Focus on making the final video engaging while preserving funny and interesting moments.
+        return f"""Analise esta transcrição de uma livestream de gameplay.
+Lembre-se: Você NÃO VÊ O VÍDEO. Assuma proativamente que o jogador está jogando ativamente o tempo todo.
+SÓ REMOVA se o texto deixar ABSOLUTAMENTE CLARO que ele não está no PC ou o jogo fechou, ou se for um longo trecho de [Silêncio] isolado sem contexto interessante.
+Qualquer comentário sobre o jogo ("revoltas", "país", "caindo", "paz") ou xingamentos de frustração são GAMEPLAY PURA e DEVEM SER MANTIDOS.
+Na dúvida, a sua obrigação é marcar should_remove como false.
 
-Transcript:
+Transcrição no formato [HH:MM:SS] texto:
 {transcript_text}
 
-Respond ONLY with a JSON array following this format:
+Responda APENAS com um array JSON no seguinte formato (substitua com a sua análise real):
 [
-  {{"start_time": 0.0, "end_time": 45.2, "should_remove": true, "reason": "technical issues", "confidence": 0.9}},
-  {{"start_time": 45.2, "end_time": 120.5, "should_remove": false, "reason": "engaging gameplay", "confidence": 0.8}}
+  {{"start_time": 0.0, "end_time": 45.2, "should_remove": true, "reason": "O jogador diz explicitamente que vai ao banheiro e vai se ausentar.", "confidence": 0.95}},
+  {{"start_time": 45.2, "end_time": 120.5, "should_remove": false, "reason": "O jogador está falando sobre as revoltas no país dele, comentando a situação atual da gameplay.", "confidence": 0.99}},
+  {{"start_time": 120.5, "end_time": 150.0, "should_remove": false, "reason": "Assumindo que há gameplay no fundo, mantido pois não há indicação explícita para corte.", "confidence": 0.90}}
 ]"""
     
     def _format_transcript_for_ai(self, segments: List[Dict]) -> str:
