@@ -76,10 +76,6 @@ class VideoTranscriber:
         )
         return result
 
-    # ------------------------------------------------------------------
-    # Save helpers
-    # ------------------------------------------------------------------
-
     def save_txt(self, result: dict, output_path: str) -> None:
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(result["text"].strip())
