@@ -4,7 +4,7 @@ Aplicação para processar vídeos longos com IA - **Otimizado para Português**
 
 ## ✨ Características
 
-### 🎬 Live para Vídeo (NOVO!)
+### 🎬 Live para Vídeo
 - 🤖 Análise inteligente com IA local (Ollama)
 - ✂️ Identificação automática de partes para remover
 - 🎨 Editor de timeline visual interativo
@@ -116,6 +116,10 @@ A interface de transcrição original ainda está disponível através do modo s
 - **VTT**: Legendas WebVTT
 - **JSON**: Dados completos com timestamps
 
+## 📋 Logs
+
+A aplicação grava logs automaticamente em `logs/makeitshort.log` (rotação a cada 5 MB, até 3 backups). Logs detalhados de cada análise de IA também são salvos em `logs/ai_analysis_log_*.txt`.
+
 ## 🔧 Solução de Problemas
 
 **FFmpeg não encontrado:**
@@ -143,15 +147,17 @@ Certifique-se de que o Ollama está rodando antes de processar vídeos.
 
 ```
 makeitshort/
-├── main.py                 # Ponto de entrada
+├── main.py                 # Ponto de entrada (GUI de transcrição)
 ├── mode_selector.py        # Seletor de modo
 ├── live_to_video.py        # Workflow Live para Vídeo
 ├── timeline_editor.py      # Editor de timeline
 ├── ai_analyzer.py          # Análise de IA com Ollama
 ├── video_cutter.py         # Corte e renderização
 ├── transcribe.py           # Transcrição Whisper
-├── utils.py                # Utilitários
-└── config.py               # Configurações
+├── utils.py                # Utilitários compartilhados
+├── config.py               # Configurações e constantes
+├── logger.py               # Logging centralizado
+└── logs/                   # Diretório de logs (gerado automaticamente)
 ```
 
 ---
