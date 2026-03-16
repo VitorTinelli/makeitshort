@@ -118,7 +118,6 @@ class VideoCutter:
 
         with open(concat_file, "w", encoding="utf-8") as f:
             for segment_file in segment_files:
-                # FFmpeg concat requires forward slashes even on Windows
                 f.write(f"file '{str(segment_file).replace(chr(92), '/')}'\n")
 
         cmd = [

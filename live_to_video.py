@@ -11,8 +11,20 @@ from transcribe import VideoTranscriber
 from ai_analyzer import AIAnalyzer
 from config import DEFAULT_MODEL_SIZE, DEFAULT_LANGUAGE, MODEL_SIZES, LANGUAGES
 from utils import validate_video_file, estimate_file_size, get_video_duration
+from theme import (
+    apply_dark_theme,
+    BG_DARK, BG_ELEVATED,
+    ACCENT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
+    BORDER_COLOR,
+    SUCCESS, DANGER, WARNING,
+    FONT_BODY, FONT_TINY,
+    PAD_SECTION, PAD_ELEMENT,
+)
 
 logger = logging.getLogger(__name__)
+
+_STEP_RADIUS = 16
+_STEP_SPACING = 200
 
 
 class LiveToVideoGUI:
@@ -20,9 +32,11 @@ class LiveToVideoGUI:
 
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title("Live para Vídeo - MakeItShort")
-        self.root.geometry("800x650")
+        self.root.title("Live para Vídeo — MakeItShort")
+        self.root.geometry("820x680")
         self.root.resizable(True, True)
+
+        apply_dark_theme(self.root)
 
         self.video_path = tk.StringVar()
         self.model_size = tk.StringVar(value=DEFAULT_MODEL_SIZE)
@@ -32,130 +46,156 @@ class LiveToVideoGUI:
         self.transcription_result = None
         self.analysis_result = None
 
+        self._current_step = 0
         self._build_ui()
 
+
     def _build_ui(self) -> None:
-        main_frame = ttk.Frame(self.root, padding="20")
-        main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+        outer = ttk.Frame(self.root, padding=PAD_SECTION)
+        outer.pack(fill=tk.BOTH, expand=True)
 
-        self.root.columnconfigure(0, weight=1)
-        self.root.rowconfigure(0, weight=1)
-        main_frame.columnconfigure(1, weight=1)
-
+        ttk.Label(outer, text="Live para Vídeo", style="Title.TLabel").pack(pady=(0, 4))
         ttk.Label(
-            main_frame, text="Live para Vídeo", font=("Segoe UI", 20, "bold")
-        ).grid(row=0, column=0, columnspan=3, pady=(0, 10))
-
-        ttk.Label(
-            main_frame,
+            outer,
             text="Transforme lives longas em vídeos editados automaticamente",
-            font=("Segoe UI", 11),
-        ).grid(row=1, column=0, columnspan=3, pady=(0, 20))
+            style="Subtitle.TLabel",
+        ).pack(pady=(0, 16))
 
-        ttk.Separator(main_frame, orient="horizontal").grid(
-            row=2, column=0, columnspan=3, sticky=(tk.W, tk.E), pady=10
+        self._build_stepper(outer)
+        ttk.Separator(outer).pack(fill=tk.X, pady=12)
+
+        body = ttk.Frame(outer)
+        body.pack(fill=tk.BOTH, expand=True)
+        body.columnconfigure(1, weight=1)
+
+        self._build_step1(body, row=0)
+        self._build_step2(body, row=3)
+        self._build_step3(body, row=7)
+
+        bottom = ttk.Frame(outer)
+        bottom.pack(fill=tk.X, pady=(12, 0))
+
+        self.progress = ttk.Progressbar(bottom, mode="indeterminate", length=500)
+        self.progress.pack(pady=4)
+
+        self.status_label = ttk.Label(
+            bottom, text="Aguardando seleção de vídeo…", style="Muted.TLabel",
         )
+        self.status_label.pack(pady=4)
 
-        row = 3
         ttk.Label(
-            main_frame,
-            text="Passo 1: Selecione o vídeo da live",
-            font=("Segoe UI", 11, "bold"),
-        ).grid(row=row, column=0, columnspan=3, sticky=tk.W, pady=(10, 5))
+            bottom,
+            text="Dica: Certifique-se de que sua API de IA (ex: LM Studio) está rodando localmente",
+            style="Warning.TLabel",
+            font=FONT_TINY,
+        ).pack(pady=(8, 0))
 
-        row += 1
-        ttk.Entry(main_frame, textvariable=self.video_path, width=50).grid(
-            row=row, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5
+
+    def _build_stepper(self, parent: ttk.Frame) -> None:
+        self.stepper_canvas = tk.Canvas(
+            parent, height=48, bg=BG_DARK, highlightthickness=0,
         )
-        ttk.Button(main_frame, text="Procurar...", command=self._select_video).grid(
-            row=row, column=2, padx=(5, 0), pady=5
+        self.stepper_canvas.pack(fill=tk.X, pady=(0, 4))
+        self.stepper_canvas.bind("<Configure>", lambda _e: self._draw_stepper())
+
+    def _draw_stepper(self) -> None:
+        c = self.stepper_canvas
+        c.delete("all")
+        w = c.winfo_width()
+
+        labels = ["Selecionar Vídeo", "Configurar", "Processar com IA"]
+        total = len(labels)
+        spacing = min(_STEP_SPACING, (w - 60) / max(total - 1, 1))
+        start_x = (w - spacing * (total - 1)) / 2
+
+        for i, label in enumerate(labels):
+            cx = start_x + i * spacing
+            cy = 20
+
+            if i > 0:
+                prev_x = start_x + (i - 1) * spacing
+                line_color = ACCENT_PRIMARY if i <= self._current_step else BORDER_COLOR
+                c.create_line(prev_x + _STEP_RADIUS + 2, cy, cx - _STEP_RADIUS - 2, cy,
+                              fill=line_color, width=2)
+
+            is_active = i <= self._current_step
+            fill = ACCENT_PRIMARY if is_active else BG_ELEVATED
+            outline = ACCENT_PRIMARY if is_active else BORDER_COLOR
+            c.create_oval(
+                cx - _STEP_RADIUS, cy - _STEP_RADIUS,
+                cx + _STEP_RADIUS, cy + _STEP_RADIUS,
+                fill=fill, outline=outline, width=2,
+            )
+            num_color = "#ffffff" if is_active else TEXT_MUTED
+            c.create_text(cx, cy, text=str(i + 1), fill=num_color, font=FONT_BODY)
+            c.create_text(cx, cy + 26, text=label, fill=TEXT_SECONDARY if is_active else TEXT_MUTED,
+                          font=FONT_TINY)
+
+    def _set_step(self, step: int) -> None:
+        self._current_step = step
+        self._draw_stepper()
+
+
+    def _build_step1(self, parent: ttk.Frame, row: int) -> None:
+        ttk.Label(parent, text="Passo 1 — Vídeo da Live", style="Heading.TLabel").grid(
+            row=row, column=0, columnspan=3, sticky=tk.W, pady=(PAD_ELEMENT, 4),
+        )
+        ttk.Entry(parent, textvariable=self.video_path, width=60).grid(
+            row=row + 1, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=4,
+        )
+        ttk.Button(parent, text="Procurar…", command=self._select_video).grid(
+            row=row + 1, column=2, padx=(6, 0), pady=4,
         )
 
-        row += 1
-        ttk.Separator(main_frame, orient="horizontal").grid(
-            row=row, column=0, columnspan=3, sticky=(tk.W, tk.E), pady=15
+        ttk.Separator(parent).grid(
+            row=row + 2, column=0, columnspan=3, sticky=(tk.W, tk.E), pady=10,
         )
 
-        row += 1
-        ttk.Label(
-            main_frame,
-            text="Passo 2: Configurações de transcrição",
-            font=("Segoe UI", 11, "bold"),
-        ).grid(row=row, column=0, columnspan=3, sticky=tk.W, pady=(10, 5))
+    def _build_step2(self, parent: ttk.Frame, row: int) -> None:
+        ttk.Label(parent, text="Passo 2 — Configurações", style="Heading.TLabel").grid(
+            row=row, column=0, columnspan=3, sticky=tk.W, pady=(PAD_ELEMENT, 4),
+        )
 
-        row += 1
-        ttk.Label(main_frame, text="Tamanho do Modelo Whisper:").grid(row=row, column=0, sticky=tk.W, pady=5)
+        ttk.Label(parent, text="Modelo Whisper:").grid(row=row + 1, column=0, sticky=tk.W, pady=4)
         ttk.Combobox(
-            main_frame,
-            textvariable=self.model_size,
-            values=MODEL_SIZES,
-            state="readonly",
-            width=20,
-        ).grid(row=row, column=1, sticky=tk.W, pady=5)
-        ttk.Label(
-            main_frame, text="(large recomendado)", font=("Segoe UI", 8), foreground="gray"
-        ).grid(row=row, column=2, sticky=tk.W, padx=(5, 0))
-
-        row += 1
-        ttk.Label(main_frame, text="Idioma:").grid(row=row, column=0, sticky=tk.W, pady=5)
-        ttk.Combobox(
-            main_frame,
-            textvariable=self.language,
-            values=list(LANGUAGES.keys()),
-            state="readonly",
-            width=20,
-        ).grid(row=row, column=1, sticky=tk.W, pady=5)
-
-        row += 1
-        ttk.Separator(main_frame, orient="horizontal").grid(
-            row=row, column=0, columnspan=3, sticky=(tk.W, tk.E), pady=15
+            parent, textvariable=self.model_size, values=MODEL_SIZES,
+            state="readonly", width=20,
+        ).grid(row=row + 1, column=1, sticky=tk.W, pady=4)
+        ttk.Label(parent, text="(large recomendado)", style="Muted.TLabel").grid(
+            row=row + 1, column=2, sticky=tk.W, padx=(6, 0),
         )
 
-        row += 1
-        ttk.Label(
-            main_frame, text="Passo 3: Processar com IA", font=("Segoe UI", 11, "bold")
-        ).grid(row=row, column=0, columnspan=3, sticky=tk.W, pady=(10, 5))
+        ttk.Label(parent, text="Idioma:").grid(row=row + 2, column=0, sticky=tk.W, pady=4)
+        ttk.Combobox(
+            parent, textvariable=self.language,
+            values=list(LANGUAGES.keys()), state="readonly", width=20,
+        ).grid(row=row + 2, column=1, sticky=tk.W, pady=4)
 
-        row += 1
+        ttk.Separator(parent).grid(
+            row=row + 3, column=0, columnspan=3, sticky=(tk.W, tk.E), pady=10,
+        )
+
+    def _build_step3(self, parent: ttk.Frame, row: int) -> None:
+        ttk.Label(parent, text="Passo 3 — Processar com IA", style="Heading.TLabel").grid(
+            row=row, column=0, columnspan=3, sticky=tk.W, pady=(PAD_ELEMENT, 4),
+        )
         ttk.Label(
-            main_frame,
+            parent,
             text=(
-                "A IA vai transcrever o vídeo e identificar partes para remover:\n"
-                "• Momentos repetitivos\n"
-                "• Partes não relacionadas à gameplay\n"
-                "• Problemas técnicos e pausas\n"
-                "(Mantendo momentos engraçados e interessantes)"
+                "A IA transcreve o vídeo e identifica partes para remover:\n"
+                "  •  Momentos repetitivos   •  Pausas e problemas técnicos\n"
+                "  (Mantendo momentos engraçados e interessantes)"
             ),
-            font=("Segoe UI", 9),
-            foreground="gray",
+            style="Muted.TLabel",
             justify="left",
-        ).grid(row=row, column=0, columnspan=3, sticky=tk.W, pady=(0, 10))
+        ).grid(row=row + 1, column=0, columnspan=3, sticky=tk.W, pady=(0, 8))
 
-        row += 1
-        self.process_btn = ttk.Button(main_frame, text="Processar Vídeo", command=self._start_processing)
-        self.process_btn.grid(row=row, column=0, columnspan=3, pady=15)
-
-        row += 1
-        self.progress = ttk.Progressbar(main_frame, mode="indeterminate", length=400)
-        self.progress.grid(row=row, column=0, columnspan=3, pady=5)
-
-        row += 1
-        self.status_label = ttk.Label(main_frame, text="Aguardando seleção de vídeo...", font=("Segoe UI", 9))
-        self.status_label.grid(row=row, column=0, columnspan=3, pady=5)
-
-        row += 1
-        ttk.Separator(main_frame, orient="horizontal").grid(
-            row=row, column=0, columnspan=3, sticky=(tk.W, tk.E), pady=15
+        self.process_btn = ttk.Button(
+            parent, text="Processar Vídeo", command=self._start_processing,
+            style="Accent.TButton",
         )
+        self.process_btn.grid(row=row + 2, column=0, columnspan=3, pady=8)
 
-        row += 1
-        ttk.Label(
-            main_frame,
-            text="Dica: Certifique-se de que o Ollama está rodando localmente\nExecute: ollama serve",
-            font=("Segoe UI", 8),
-            foreground="orange",
-            justify="center",
-        ).grid(row=row, column=0, columnspan=3, pady=(5, 0))
 
     def _select_video(self) -> None:
         filename = filedialog.askopenfilename(
@@ -167,8 +207,9 @@ class LiveToVideoGUI:
         )
         if filename:
             self.video_path.set(filename)
-            file_size = estimate_file_size(filename)
-            self.status_label.config(text=f"Vídeo selecionado: {Path(filename).name} ({file_size:.1f} MB)")
+            size_mb = estimate_file_size(filename)
+            self.status_label.config(text=f"Vídeo selecionado: {Path(filename).name} ({size_mb:.1f} MB)")
+            self._set_step(1)
 
     def _start_processing(self) -> None:
         if not self.video_path.get():
@@ -183,15 +224,17 @@ class LiveToVideoGUI:
         self.is_processing = True
         self.process_btn.config(state="disabled")
         self.progress.start(10)
-        self.status_label.config(text="Iniciando processamento...")
+        self._update_status("Iniciando processamento…", WARNING)
+        self._set_step(2)
 
         threading.Thread(target=self._process_video, daemon=True).start()
 
     def _process_video(self) -> None:
         try:
-            self.root.after(0, lambda: self.status_label.config(
-                text=f"Transcrevendo vídeo com modelo {self.model_size.get()}… (pode levar vários minutos)"
-            ))
+            self._update_status(
+                f"Transcrevendo com modelo {self.model_size.get()}… (pode levar vários minutos)",
+                WARNING,
+            )
 
             lang = self.language.get() if self.language.get() != "auto" else None
             transcriber = VideoTranscriber(model_size=self.model_size.get(), language=lang)
@@ -201,9 +244,7 @@ class LiveToVideoGUI:
             json_path = Path(self.video_path.get()).with_suffix(".transcript.json")
             transcriber.save_json(result, str(json_path))
 
-            self.root.after(0, lambda: self.status_label.config(
-                text="Analisando transcrição com IA para identificar partes a remover…"
-            ))
+            self._update_status("Analisando transcrição com IA…", WARNING)
 
             video_duration = get_video_duration(self.video_path.get())
             analyzer = AIAnalyzer()
@@ -216,36 +257,40 @@ class LiveToVideoGUI:
             self.root.after(0, self._on_processing_complete)
 
         except Exception as exc:
-            logger.error("Video processing failed: %s", exc)
-            self.root.after(0, lambda: self._on_processing_error(str(exc)))
+            err_msg = str(exc)
+            logger.error("Video processing failed: %s", err_msg)
+            self.root.after(0, lambda e=err_msg: self._on_processing_error(e))
 
     def _on_processing_complete(self) -> None:
         self.progress.stop()
         self.process_btn.config(state="normal")
         self.is_processing = False
 
-        self.status_label.config(text="Análise concluída! Abrindo editor de timeline...")
+        self._update_status("Análise concluída! Abrindo editor…", SUCCESS)
 
-        total_segments = len(self.analysis_result)
-        flagged_remove = sum(1 for seg in self.analysis_result if seg["should_remove"])
+        total = len(self.analysis_result)
+        flagged = sum(1 for s in self.analysis_result if s["should_remove"])
 
         messagebox.showinfo(
             "Análise Concluída",
             f"Transcrição e análise completadas!\n\n"
-            f"Total de segmentos: {total_segments}\n"
-            f"Segmentos marcados para remoção: {flagged_remove}\n\n"
+            f"Total de segmentos: {total}\n"
+            f"Marcados para remoção: {flagged}\n\n"
             f"Abrindo editor de timeline para revisão.",
         )
-
         self._launch_timeline_editor()
 
     def _on_processing_error(self, error_msg: str) -> None:
         self.progress.stop()
         self.process_btn.config(state="normal")
         self.is_processing = False
-
-        self.status_label.config(text="Erro durante processamento")
+        self._update_status("Erro durante processamento", DANGER)
         messagebox.showerror("Erro", f"Erro durante processamento:\n\n{error_msg}")
+
+    def _update_status(self, text: str, color: str = TEXT_SECONDARY) -> None:
+        def _apply():
+            self.status_label.config(text=text, foreground=color)
+        self.root.after(0, _apply)
 
     def _launch_timeline_editor(self) -> None:
         self.root.destroy()

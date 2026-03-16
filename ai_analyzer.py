@@ -10,9 +10,9 @@ import logging
 import os
 from typing import Dict, List
 
-import ollama
+from openai import OpenAI
 
-from config import OLLAMA_BASE_URL, OLLAMA_MODEL
+from config import AI_BASE_URL, AI_MODEL
 from utils import format_timestamp_hms
 
 logger = logging.getLogger(__name__)
@@ -21,9 +21,16 @@ logger = logging.getLogger(__name__)
 class AIAnalyzer:
     """Analyzes video transcripts to identify segments to remove."""
 
-    def __init__(self, model_name: str = OLLAMA_MODEL):
+    def __init__(self, model_name: str = AI_MODEL):
         self.model_name = model_name
-        self.client = ollama.Client(host=OLLAMA_BASE_URL)
+        
+        # Use OpenAI compatible API (works with LM Studio out of the box).
+        # Ensures URL has /v1 if missing, which is standard for openai python package
+        base_url = AI_BASE_URL
+        if not base_url.endswith("/v1") and "1234" in base_url:
+             base_url = f"{base_url.rstrip('/')}/v1"
+             
+        self.client = OpenAI(base_url=base_url, api_key="lm-studio")
 
     def analyze_transcript(
         self,
@@ -45,19 +52,16 @@ class AIAnalyzer:
         prompt = self._build_analysis_prompt(transcript_text)
 
         try:
-            response = self.client.chat(
+            response = self.client.chat.completions.create(
                 model=self.model_name,
                 messages=[
                     {"role": "system", "content": self._get_system_prompt()},
                     {"role": "user", "content": prompt},
                 ],
-                options={
-                    "temperature": 0.3,
-                    "num_ctx": 131072,
-                },
+                temperature=0.3,
             )
 
-            ai_response = response["message"]["content"]
+            ai_response = response.choices[0].message.content
             analysis_results = self._parse_ai_response(ai_response, cleaned_segments)
 
         except Exception as exc:
@@ -166,7 +170,8 @@ class AIAnalyzer:
         return (
             "Analise esta transcrição de uma livestream de gameplay.\n"
             "Lembre-se: Você NÃO VÊ O VÍDEO. Assuma proativamente que o jogador está jogando o tempo todo.\n"
-            "SÓ REMOVA se o texto deixar ABSOLUTAMENTE CLARO que ele não está no PC ou o jogo fechou, "
+            "- REMOVA se o texto deixar ABSOLUTAMENTE CLARO que ele não está no PC ou o jogo fechou, "
+            "- REMOVA se analisado o contexto o assunto não tenha absolutamente nada a ver com gameplay, "
             "ou se for um longo trecho de [Silêncio] isolado sem contexto.\n"
             "Na dúvida, marque should_remove como false.\n\n"
             f"Transcrição no formato [HH:MM:SS] texto:\n{transcript_text}\n\n"

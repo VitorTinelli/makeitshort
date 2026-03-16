@@ -12,7 +12,6 @@ from utils import format_timestamp_srt, format_timestamp_vtt, get_output_path, v
 
 logger = logging.getLogger(__name__)
 
-# Maps output format names to their corresponding save methods (set after class definition).
 _FORMAT_DISPATCH: Dict[str, str] = {}
 
 
@@ -124,7 +123,6 @@ class VideoTranscriber:
         return output_path
 
 
-# Dispatch table mapping format names to save method names.
 _FORMAT_DISPATCH = {
     "txt": "save_txt",
     "srt": "save_srt",
